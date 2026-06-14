@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>語音轉文字</title>
+    <style>
+        :root {
+            --bg-1: #f3efe3;
+            --bg-2: #dbe8e6;
+            --card: rgba(255, 255, 255, 0.78);
+            --ink: #1f2a30;
+            --muted: #55666d;
+            --line: rgba(31, 42, 48, 0.12);
+            --brand: #0f7a6c;
+            --brand-strong: #0b5e54;
+            --danger: #c94b43;
+            --soft: #eef7f5;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            min-height: 100vh;
+            color: var(--ink);
+            font-family: "Noto Sans TC", "PingFang TC", "Heiti TC", "Avenir Next", sans-serif;
+            background:
+                radial-gradient(80vw 60vw at 20% 10%, rgba(255, 255, 255, 0.7) 0%, transparent 65%),
+                radial-gradient(90vw 90vw at 110% 100%, rgba(15, 122, 108, 0.16) 0%, transparent 70%),
+                linear-gradient(155deg, var(--bg-1) 0%, var(--bg-2) 100%);
+            padding: 16px;
+            padding-bottom: calc(24px + env(safe-area-inset-bottom));
+        }
+
+        .app {
+            max-width: 760px;
+            margin: 0 auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            animation: reveal 380ms ease-out;
+        }
+
+        .panel {
+            background: var(--card);
+            backdrop-filter: blur(8px);
+            border: 1px solid var(--line);
+            border-radius: 18px;
+            box-shadow: 0 10px 28px rgba(31, 42, 48, 0.09);
+        }
+
+        .header {
+            padding: 18px 18px 12px;
+        }
+
+        .title {
+            font-size: clamp(22px, 4.8vw, 34px);
+            letter-spacing: 0.02em;
+            font-weight: 800;
+        }
+
+        .subtitle {
+            margin-top: 4px;
+            color: var(--muted);
+            font-size: 14px;
+        }
+
+        .status-row {
+            margin-top: 12px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .pill {
+            border: 1px solid var(--line);
+            border-radius: 999px;
+            padding: 6px 10px;
+            font-size: 12px;
+            color: var(--muted);
+            background: rgba(255, 255, 255, 0.75);
+        }
+
+        .pill.live {
+            color: #fff;
+            background: var(--brand);
+            border-color: transparent;
+            animation: pulse 1.1s infinite ease-in-out;
+        }
+
+        .transcript {
+            min-height: 38vh;
+            max-height: 50vh;
+            overflow-y: auto;
+            padding: 16px 18px;
+        }
+
+        .transcript-label {
+            color: var(--muted);
+            font-size: 12px;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            margin-bottom: 10px;
+        }
+
+        #resultText {
+            font-size: clamp(20px, 5vw, 28px);
+            line-height: 1.62;
+            word-break: break-word;
+            white-space: pre-wrap;
+        }
+
+        .meter {
+            padding: 14px 18px 16px;
+        }
+
+        canvas {
+            width: 100%;
+            height: 92px;
+            display: block;
+            border-radius: 12px;
+            background: linear-gradient(180deg, #fbfffe 0%, #edf6f4 100%);
+            border: 1px solid rgba(15, 122, 108, 0.16);
+        }
+
+        .error {
+            display: none;
+            margin-top: 10px;
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px solid rgba(201, 75, 67, 0.22);
+            background: rgba(201, 75, 67, 0.12);
+            color: #8f2f29;
+            font-size: 13px;
+            line-height: 1.45;
+        }
+
+        .error.active {
+            display: block;
+        }
+
+        .dock {
+            position: sticky;
+            bottom: 0;
+            padding: 12px 0 calc(8px + env(safe-area-inset-bottom));
+        }
+
+        .record-wrap {
+            background: rgba(255, 255, 255, 0.92);
+            border: 1px solid var(--line);
+            border-radius: 22px;
+            box-shadow: 0 12px 24px rgba(31, 42, 48, 0.14);
+            padding: 12px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .hint {
+            flex: 1;
+            color: var(--muted);
+            font-size: 13px;
+            line-height: 1.45;
+        }
+
+        .record-btn {
+            width: 76px;
+            height: 76px;
+            border-radius: 50%;
+            border: none;
+            background: radial-gradient(circle at 30% 25%, #23c0a7 0%, var(--brand) 62%, var(--brand-strong) 100%);
+            color: #fff;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.02em;
+            cursor: pointer;
+            box-shadow: 0 10px 24px rgba(15, 122, 108, 0.32);
+        }
+
+        .record-btn.recording {
+            background: radial-gradient(circle at 30% 25%, #ff8e84 0%, #d95c51 62%, #b7423a 100%);
+            animation: pulse 1.05s infinite ease-in-out;
+        }
+
+        .record-btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        .loading {
+            display: none;
+            margin-top: 10px;
+            font-size: 13px;
+            color: var(--muted);
+        }
+
+        .loading.active {
+            display: block;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+
+        @keyframes reveal {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @media (max-width: 640px) {
+            body {
+                padding: 10px;
+                padding-bottom: calc(14px + env(safe-area-inset-bottom));
+            }
+
+            .transcript {
+                min-height: 42vh;
+            }
+
+            .record-wrap {
+                border-radius: 18px;
+            }
+
+            .record-btn {
+                width: 72px;
+                height: 72px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <main class="app">
+        <section class="panel header">
+            <h1 class="title">語音即時轉文字</h1>
+            <p class="subtitle"></p>
+            <div class="status-row">
+                <span id="statusPill" class="pill">待命中</span>
+                <span class="pill">串流模式</span>
+            </div>
+        </section>
+
+        <section class="panel meter">
+            <canvas id="waveformCanvas"></canvas>
+            <div class="loading" id="loading">後端處理中...</div>
+            <div class="error" id="errorMessage"></div>
+        </section>
+
+        <section class="panel transcript" id="resultBox">
+            <p class="transcript-label">Live Transcript</p>
+            <p id="resultText">按下右下角麥克風開始錄音。</p>
+        </section>
+
+        <section class="dock">
+            <div class="record-wrap">
+                <div class="hint" id="hintText">建議短句停頓，辨識更穩定。</div>
+                <button class="record-btn" id="recordBtn" type="button">開始</button>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        let mediaRecorder;
+        let isRecording = false;
+        let isFinalizing = false;
+        let audioContext;
+        let mediaStream;
+        let animationId;
+
+        let sessionId = '';
+        let chunkIndex = 0;
+
+        const recordBtn = document.getElementById('recordBtn');
+        const loading = document.getElementById('loading');
+        const resultText = document.getElementById('resultText');
+        const errorMessage = document.getElementById('errorMessage');
+        const statusPill = document.getElementById('statusPill');
+        const hintText = document.getElementById('hintText');
+        const canvas = document.getElementById('waveformCanvas');
+        const ctx = canvas.getContext('2d');
+
+        function generateUUID() {
+            return Math.random().toString(36).slice(2) + Date.now().toString(36);
+        }
+
+        function setStatus(text, isLive = false) {
+            statusPill.textContent = text;
+            statusPill.classList.toggle('live', isLive);
+        }
+
+        function setHint(text) {
+            hintText.textContent = text;
+        }
+
+        function showError(message) {
+            errorMessage.textContent = message;
+            errorMessage.classList.add('active');
+            setTimeout(() => errorMessage.classList.remove('active'), 4200);
+        }
+
+        function resizeCanvas() {
+            const dpr = Math.max(window.devicePixelRatio || 1, 1);
+            const rect = canvas.getBoundingClientRect();
+            canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+            canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            drawIdleWave();
+        }
+
+        function drawIdleWave() {
+            const width = canvas.clientWidth;
+            const height = canvas.clientHeight;
+            ctx.clearRect(0, 0, width, height);
+            ctx.fillStyle = '#edf6f4';
+            ctx.fillRect(0, 0, width, height);
+            ctx.strokeStyle = 'rgba(15, 122, 108, 0.32)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, height / 2);
+            ctx.lineTo(width, height / 2);
+            ctx.stroke();
+        }
+
+        function drawWaveform(analyser) {
+            const width = canvas.clientWidth;
+            const height = canvas.clientHeight;
+            const samples = 64;
+            const dataArray = new Uint8Array(samples);
+            analyser.getByteTimeDomainData(dataArray);
+
+            ctx.clearRect(0, 0, width, height);
+            ctx.fillStyle = '#edf6f4';
+            ctx.fillRect(0, 0, width, height);
+
+            ctx.strokeStyle = 'rgba(15, 122, 108, 0.85)';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+
+            for (let i = 0; i < samples; i++) {
+                const x = (i / (samples - 1)) * width;
+                const y = (dataArray[i] / 255) * height;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+
+            if (isRecording) {
+                animationId = requestAnimationFrame(() => drawWaveform(analyser));
+            }
+        }
+
+        async function sendAudioChunk(blob, isFinal = false) {
+            const mime = blob.type || '';
+            const ext = mime.includes('mp4') ? 'mp4' : (mime.includes('webm') ? 'webm' : 'bin');
+            const formData = new FormData();
+            formData.append('file', blob, `chunk_${chunkIndex}.${ext}`);
+            formData.append('session_id', sessionId);
+            formData.append('chunk_index', chunkIndex);
+            formData.append('is_final', isFinal ? '1' : '0');
+
+            chunkIndex += 1;
+
+            const response = await fetch('/handle.php', {
+                method: 'POST',
+                body: formData
+            });
+
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+
+            const data = await response.json();
+            if (data.error) {
+                throw new Error(data.error);
+            }
+
+            if (typeof data.text === 'string' && data.text.length > 0) {
+                resultText.textContent = data.text;
+            }
+        }
+
+        async function startRecording() {
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: true,
+                        noiseSuppression: true,
+                        autoGainControl: true
+                    }
+                });
+
+                const preferredTypes = [
+                    'audio/webm;codecs=opus',
+                    'audio/mp4',
+                    'audio/webm'
+                ];
+                const chosenType = preferredTypes.find((type) => MediaRecorder.isTypeSupported(type));
+                const options = chosenType ? { mimeType: chosenType } : undefined;
+
+                mediaRecorder = new MediaRecorder(mediaStream, options);
+                sessionId = generateUUID();
+                chunkIndex = 0;
+                isRecording = true;
+                isFinalizing = false;
+                recordBtn.disabled = false;
+
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioContext.state === 'suspended') {
+                    await audioContext.resume();
+                }
+
+                const analyser = audioContext.createAnalyser();
+                analyser.fftSize = 1024;
+                const source = audioContext.createMediaStreamSource(mediaStream);
+                source.connect(analyser);
+
+                mediaRecorder.addEventListener('dataavailable', (event) => {
+                    if (event.data && event.data.size > 0) {
+                        if (isRecording) {
+                            sendAudioChunk(event.data).catch((err) => {
+                                if (isRecording) {
+                                    showError(`串流傳輸失敗: ${err.message}`);
+                                } else {
+                                    console.warn('stale chunk error after stop:', err.message);
+                                }
+                            });
+                        }
+                    }
+                });
+
+                mediaRecorder.addEventListener('stop', async () => {
+                    isRecording = false;
+
+                    if (animationId) {
+                        cancelAnimationFrame(animationId);
+                    }
+
+                    if (mediaStream) {
+                        mediaStream.getTracks().forEach((track) => track.stop());
+                        mediaStream = null;
+                    }
+
+                    if (audioContext && audioContext.state !== 'closed') {
+                        await audioContext.close();
+                    }
+
+                    setStatus('最終整理中', false);
+                    setHint('正在送出最後一段語音...');
+                    loading.classList.add('active');
+                    try {
+                        await sendAudioChunk(new Blob([], { type: 'application/octet-stream' }), true);
+                        setStatus('已完成', false);
+                        setHint('可再按一次開始新錄音。');
+                    } catch (err) {
+                        showError(`最終轉錄失敗: ${err.message}`);
+                        setStatus('錯誤', false);
+                    } finally {
+                        isFinalizing = false;
+                        loading.classList.remove('active');
+                        recordBtn.classList.remove('recording');
+                        recordBtn.disabled = false;
+                        recordBtn.textContent = '開始';
+                        drawIdleWave();
+                    }
+                });
+
+                mediaRecorder.start(2000);
+                setStatus('錄音中', true);
+                setHint('每 2 秒送一次片段，降低 CPU 壓力。');
+                resultText.textContent = '正在聆聽...';
+                recordBtn.classList.add('recording');
+                recordBtn.textContent = '停止';
+
+                requestAnimationFrame(() => drawWaveform(analyser));
+            } catch (error) {
+                showError(`無法訪問麥克風: ${error.message}`);
+                setStatus('待命中', false);
+                setHint('請確認瀏覽器已允許麥克風。');
+            }
+        }
+
+        function stopRecording() {
+            if (!isFinalizing && mediaRecorder && mediaRecorder.state !== 'inactive') {
+                isFinalizing = true;
+                recordBtn.disabled = true;
+                recordBtn.textContent = '處理中';
+                mediaRecorder.stop();
+            }
+        }
+
+        recordBtn.addEventListener('click', async () => {
+            if (isFinalizing) {
+                return;
+            }
+            if (!isRecording) {
+                await startRecording();
+            } else {
+                stopRecording();
+            }
+        });
+
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+    </script>
+</body>
+</html>
